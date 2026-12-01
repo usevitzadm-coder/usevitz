@@ -52,6 +52,18 @@ export function calculateCouponDiscountAmount(
   if (coupon.discount_type === 'percentage') return (subtotal * coupon.discount_value) / 100;
   return Math.min(coupon.discount_value, subtotal);
 }
+export function normalizeCouponEmail(email: string | null | undefined) {
+  return (email ?? '').trim().toLowerCase();
+}
+export function isCouponEmailAllowed(
+  allowedEmail: string | null | undefined,
+  customerEmail: string | null | undefined,
+) {
+  const required = normalizeCouponEmail(allowedEmail);
+  if (!required) return true;
+  const provided = normalizeCouponEmail(customerEmail);
+  return Boolean(provided) && provided === required;
+}
 export function setPairDiscount(items: CampaignItem[], active: boolean, hasCoupon = false) {
   if (!active || hasCoupon) return 0;
   const groups: Record<'set' | 'individual', number[]> = { set: [], individual: [] };

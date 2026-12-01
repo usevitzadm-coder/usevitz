@@ -146,11 +146,14 @@ const CartPage = () => {
         code: coupon.code,
         discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
+        allowed_email: coupon.allowed_email,
       });
       setCouponCode("");
       if (!((campaignActive || campaignPreview) && blackWeekDiscount > 0)) toast({
         title: "Cupom aplicado!",
-        description: coupon.discount_type === 'free_set'
+        description: coupon.allowed_email
+          ? "Este cupom é exclusivo para um e-mail específico e será validado no checkout."
+          : coupon.discount_type === 'free_set'
           ? "1 conjunto grátis aplicado ao carrinho."
           : `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,
       });

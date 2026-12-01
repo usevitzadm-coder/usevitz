@@ -4,7 +4,7 @@ import { Product, ProductVariant, CartItem } from "@/types/product";
 import { useBlackWeek } from './BlackWeekContext';
 import { campaignItem, setPairDiscount, needsCouponConfirmation, calculateCouponDiscountAmount, type CouponDiscountType } from '../../supabase/functions/_shared/blackweek';
 import { trackMetaAddToCart } from "@/lib/meta-pixel";
-export interface AppliedCoupon { code: string; discount_type: CouponDiscountType; discount_value: number }
+export interface AppliedCoupon { code: string; discount_type: CouponDiscountType; discount_value: number; allowed_email?: string | null }
 
 const CART_STORAGE_KEY = "vitz-cart";
 

@@ -200,6 +200,7 @@ export type Database = {
       }
       coupons: {
         Row: {
+          allowed_email: string | null
           code: string
           created_at: string
           discount_type: string
@@ -215,6 +216,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          allowed_email?: string | null
           code: string
           created_at?: string
           discount_type: string
@@ -229,6 +231,7 @@ export type Database = {
           used_count?: number
         }
         Update: {
+          allowed_email?: string | null
           code?: string
           created_at?: string
           discount_type?: string

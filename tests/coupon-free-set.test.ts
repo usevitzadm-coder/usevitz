@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { campaignItem, calculateCouponDiscountAmount, freeSetDiscount } from '../supabase/functions/_shared/blackweek';
+import { campaignItem, calculateCouponDiscountAmount, freeSetDiscount, isCouponEmailAllowed } from '../supabase/functions/_shared/blackweek';
 
 describe('free_set coupon', () => {
   test('discounts the full price of 1 set in the cart', () => {
@@ -31,5 +31,22 @@ describe('free_set coupon', () => {
       campaignItem(89.9, 1, 'acessorios', 'Boné Vitz'),
     ];
     expect(freeSetDiscount(items)).toBe(0);
+  });
+});
+
+describe('coupon allowed_email restriction', () => {
+  test('allows any email when coupon has no email restriction', () => {
+    expect(isCouponEmailAllowed(null, 'qualquer@usevitz.com')).toBe(true);
+    expect(isCouponEmailAllowed('', '')).toBe(true);
+  });
+
+  test('matches email ignoring case and surrounding spaces', () => {
+    expect(isCouponEmailAllowed('ganhadora@gmail.com', '  Ganhadora@Gmail.COM ')).toBe(true);
+  });
+
+  test('rejects missing or different email when coupon is restricted', () => {
+    expect(isCouponEmailAllowed('ganhadora@gmail.com', 'outra@gmail.com')).toBe(false);
+    expect(isCouponEmailAllowed('ganhadora@gmail.com', '')).toBe(false);
+    expect(isCouponEmailAllowed('ganhadora@gmail.com', null)).toBe(false);
   });
 });

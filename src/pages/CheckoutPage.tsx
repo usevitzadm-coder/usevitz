@@ -23,7 +23,7 @@ import boletoLogo from "@/assets/payment/boleto.png";
 import visaLogo from "@/assets/payment/visa.svg";
 import mastercardLogo from "@/assets/payment/mastercard.png";
 import eloLogo from "@/assets/payment/elo.png";
-import { campaignItem, freeSetDiscount, type CouponDiscountType } from "../../supabase/functions/_shared/blackweek";
+import { campaignItem, freeSetDiscount, isCouponEmailAllowed, type CouponDiscountType } from "../../supabase/functions/_shared/blackweek";
 
 interface ShippingOption {
   id: number;
@@ -408,12 +408,14 @@ const CheckoutPage = () => {
       // Check minimum order value
       if (coupon.min_order_value && totalPrice < coupon.min_order_value) return;
       if (coupon.discount_type === 'free_set' && freeSetDiscount(items.map(i => campaignItem(i.product.price, i.quantity, i.product.category, i.product.name))) <= 0) return;
+      if (coupon.allowed_email && customer.email.trim() && !isCouponEmailAllowed(coupon.allowed_email, customer.email)) return;
 
       // Apply coupon
       setAppliedCoupon({
         code: coupon.code,
         discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
+        allowed_email: coupon.allowed_email,
       });
     } catch (error) {
       console.error('Error applying coupon:', error);
@@ -498,10 +500,30 @@ const CheckoutPage = () => {
         }
       }
 
+      if (coupon.allowed_email) {
+        if (!customer.email.trim()) {
+          toast({
+            title: "Informe seu e-mail primeiro",
+            description: "Este cupom é exclusivo para um e-mail específico. Preencha seu e-mail acima para validá-lo.",
+            variant: "destructive",
+          });
+          return;
+        }
+        if (!isCouponEmailAllowed(coupon.allowed_email, customer.email)) {
+          toast({
+            title: "Cupom não disponível para este e-mail",
+            description: "Este cupom é exclusivo para outro endereço de e-mail.",
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
       setAppliedCoupon({
         code: coupon.code,
         discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
+        allowed_email: coupon.allowed_email,
       });
       setCouponCode("");
       if (!((campaignActive || campaignPreview) && blackWeekDiscount > 0)) toast({
@@ -531,6 +553,14 @@ const CheckoutPage = () => {
   const validateForm = () => {
     if (!customer.name || !customer.email || !customer.cpf || !customer.phone) {
       toast({ title: "Preencha todos os dados pessoais", variant: "destructive" });
+      return false;
+    }
+    if (appliedCoupon?.allowed_email && !isCouponEmailAllowed(appliedCoupon.allowed_email, customer.email)) {
+      toast({
+        title: "Cupom não disponível para este e-mail",
+        description: "Este cupom é exclusivo para outro endereço de e-mail. Remova o cupom ou use o e-mail autorizado.",
+        variant: "destructive",
+      });
       return false;
     }
     if (!shipping.zipCode || !shipping.street || !shipping.number || !shipping.city || !shipping.state) {

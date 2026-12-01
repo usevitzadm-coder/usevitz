@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree, calculateCouponDiscountAmount, type CouponDiscountType } from '../_shared/blackweek.ts';
+import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree, calculateCouponDiscountAmount, isCouponEmailAllowed, type CouponDiscountType } from '../_shared/blackweek.ts';
 import { verifyEarlyToken } from '../_shared/blackweek-token.ts';
 
 const corsHeaders = {
@@ -205,6 +205,9 @@ serve(async (req: Request) => {
         const validEnd = !coupon.expires_at || new Date(coupon.expires_at) > now;
         const validUses = !coupon.max_uses || coupon.used_count < coupon.max_uses;
         const validMin = !coupon.min_order_value || subtotal >= coupon.min_order_value;
+        if (!isCouponEmailAllowed(coupon.allowed_email, customer?.email)) {
+          throw new Error('Este cupom é exclusivo para outro endereço de e-mail.');
+        }
 
         if (validStart && validEnd && validUses && validMin) {
           couponDiscount = calculateCouponDiscountAmount(

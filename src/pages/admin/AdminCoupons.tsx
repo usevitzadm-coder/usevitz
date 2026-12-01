@@ -44,6 +44,7 @@ interface Coupon {
   is_active: boolean;
   starts_at: string | null;
   expires_at: string | null;
+  allowed_email: string | null;
   created_at: string;
 }
 
@@ -56,6 +57,7 @@ interface CouponFormData {
   is_active: boolean;
   starts_at: string;
   expires_at: string;
+  allowed_email: string;
 }
 
 const defaultFormData: CouponFormData = {
@@ -67,6 +69,7 @@ const defaultFormData: CouponFormData = {
   is_active: true,
   starts_at: '',
   expires_at: '',
+  allowed_email: '',
 };
 
 export default function AdminCoupons() {
@@ -99,6 +102,7 @@ export default function AdminCoupons() {
         is_active: data.is_active,
         starts_at: data.starts_at || null,
         expires_at: data.expires_at || null,
+        allowed_email: data.allowed_email.trim().toLowerCase() || null,
       };
 
       if (editingCoupon) {
@@ -175,6 +179,7 @@ export default function AdminCoupons() {
       is_active: coupon.is_active,
       starts_at: coupon.starts_at ? coupon.starts_at.slice(0, 16) : '',
       expires_at: coupon.expires_at ? coupon.expires_at.slice(0, 16) : '',
+      allowed_email: coupon.allowed_email || '',
     });
     setIsDialogOpen(true);
   };
@@ -332,6 +337,20 @@ export default function AdminCoupons() {
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="allowed_email">E-mail exclusivo (opcional)</Label>
+                <Input
+                  id="allowed_email"
+                  type="email"
+                  value={formData.allowed_email}
+                  onChange={(e) => setFormData({ ...formData, allowed_email: e.target.value })}
+                  placeholder="cliente@exemplo.com"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Se preenchido, o cupom só poderá ser usado em compras com este e-mail.
+                </p>
+              </div>
+
               <div className="flex items-center space-x-2">
                 <Switch
                   id="is_active"
@@ -381,7 +400,14 @@ export default function AdminCoupons() {
                 const status = getCouponStatus(coupon);
                 return (
                   <TableRow key={coupon.id}>
-                    <TableCell className="font-mono font-medium">{coupon.code}</TableCell>
+                    <TableCell className="font-mono font-medium">
+                      <div>{coupon.code}</div>
+                      {coupon.allowed_email && (
+                        <div className="text-xs font-sans font-normal text-muted-foreground">
+                          Exclusivo: {coupon.allowed_email}
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell>{formatDiscount(coupon)}</TableCell>
                     <TableCell>
                       {coupon.min_order_value ? `R$ ${coupon.min_order_value.toFixed(2)}` : '-'}

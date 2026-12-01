@@ -43,6 +43,13 @@
       "when": 1796150738282,
       "tag": "0005_allow_free_set_coupon_type",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796151070190,
+      "tag": "0006_add_coupon_allowed_email",
+      "breakpoints": true
     }
   ]
 }
