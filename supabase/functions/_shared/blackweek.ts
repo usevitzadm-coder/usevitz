@@ -55,14 +55,20 @@ export function calculateCouponDiscountAmount(
 export function normalizeCouponEmail(email: string | null | undefined) {
   return (email ?? '').trim().toLowerCase();
 }
+export function couponEmailList(value: string | null | undefined) {
+  return [...new Set((value ?? '').split(/[,;\n\r]+/).map(normalizeCouponEmail).filter(Boolean))];
+}
+export function couponEmailUsageAllowed(limit: number | null | undefined, uses: number) {
+  return limit == null || uses < limit;
+}
 export function isCouponEmailAllowed(
   allowedEmail: string | null | undefined,
   customerEmail: string | null | undefined,
 ) {
-  const required = normalizeCouponEmail(allowedEmail);
-  if (!required) return true;
+  const required = couponEmailList(allowedEmail);
+  if (required.length === 0) return true;
   const provided = normalizeCouponEmail(customerEmail);
-  return Boolean(provided) && provided === required;
+  return Boolean(provided) && required.includes(provided);
 }
 export function setPairDiscount(items: CampaignItem[], active: boolean, hasCoupon = false) {
   if (!active || hasCoupon) return 0;

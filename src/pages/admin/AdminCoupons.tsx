@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { couponEmailList } from '../../../supabase/functions/_shared/blackweek';
 import { Label } from '@/components/ui/label';
 import {
   Table,
@@ -45,6 +47,7 @@ interface Coupon {
   starts_at: string | null;
   expires_at: string | null;
   allowed_email: string | null;
+  max_uses_per_email: number | null;
   created_at: string;
 }
 
@@ -58,6 +61,7 @@ interface CouponFormData {
   starts_at: string;
   expires_at: string;
   allowed_email: string;
+  max_uses_per_email: string;
 }
 
 const defaultFormData: CouponFormData = {
@@ -70,6 +74,7 @@ const defaultFormData: CouponFormData = {
   starts_at: '',
   expires_at: '',
   allowed_email: '',
+  max_uses_per_email: '',
 };
 
 export default function AdminCoupons() {
@@ -102,7 +107,8 @@ export default function AdminCoupons() {
         is_active: data.is_active,
         starts_at: data.starts_at || null,
         expires_at: data.expires_at || null,
-        allowed_email: data.allowed_email.trim().toLowerCase() || null,
+        allowed_email: couponEmailList(data.allowed_email).join(', ') || null,
+        max_uses_per_email: data.max_uses_per_email ? Number(data.max_uses_per_email) : null,
       };
 
       if (editingCoupon) {
@@ -180,6 +186,7 @@ export default function AdminCoupons() {
       starts_at: coupon.starts_at ? coupon.starts_at.slice(0, 16) : '',
       expires_at: coupon.expires_at ? coupon.expires_at.slice(0, 16) : '',
       allowed_email: coupon.allowed_email || '',
+      max_uses_per_email: coupon.max_uses_per_email?.toString() || '',
     });
     setIsDialogOpen(true);
   };
@@ -188,6 +195,14 @@ export default function AdminCoupons() {
     e.preventDefault();
     if (!formData.code || (formData.discount_type !== 'free_set' && !formData.discount_value)) {
       toast.error('Preencha os campos obrigatórios');
+      return;
+    }
+    if (couponEmailList(formData.allowed_email).some(email => !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email))) {
+      toast.error('Confira os e-mails autorizados');
+      return;
+    }
+    if ([formData.max_uses, formData.max_uses_per_email].some(value => value && (!Number.isInteger(Number(value)) || Number(value) < 1))) {
+      toast.error('Os limites de uso devem ser números inteiros maiores que zero');
       return;
     }
     saveMutation.mutate(formData);
@@ -233,7 +248,7 @@ export default function AdminCoupons() {
               Novo Cupom
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-md">
+          <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editingCoupon ? 'Editar Cupom' : 'Novo Cupom'}
@@ -304,7 +319,7 @@ export default function AdminCoupons() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="max_uses">Limite de Usos</Label>
+                  <Label htmlFor="max_uses">Limite total de usos</Label>
                   <Input
                     id="max_uses"
                     type="number"
@@ -338,17 +353,24 @@ export default function AdminCoupons() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="allowed_email">E-mail exclusivo (opcional)</Label>
-                <Input
+                <Label htmlFor="allowed_email">E-mails autorizados (opcional)</Label>
+                <Textarea
                   id="allowed_email"
-                  type="email"
                   value={formData.allowed_email}
                   onChange={(e) => setFormData({ ...formData, allowed_email: e.target.value })}
                   placeholder="cliente@exemplo.com"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Se preenchido, o cupom só poderá ser usado em compras com este e-mail.
+                  Separe por vírgulas ou coloque um e-mail por linha. Vazio permite qualquer e-mail.
                 </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="max_uses_per_email">Limite de usos por e-mail</Label>
+                <Input id="max_uses_per_email" type="number" min="1" step="1"
+                  value={formData.max_uses_per_email}
+                  onChange={(e) => setFormData({ ...formData, max_uses_per_email: e.target.value })}
+                  placeholder="Ilimitado" />
               </div>
 
               <div className="flex items-center space-x-2">
@@ -414,6 +436,7 @@ export default function AdminCoupons() {
                     </TableCell>
                     <TableCell>
                       {coupon.max_uses ? `${coupon.used_count}/${coupon.max_uses}` : coupon.used_count}
+                      {coupon.max_uses_per_email && <div className="text-xs text-muted-foreground">Até {coupon.max_uses_per_email} por e-mail</div>}
                     </TableCell>
                     <TableCell>
                       <Badge variant={status.variant}>{status.label}</Badge>

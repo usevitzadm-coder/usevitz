@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { campaignItem, calculateCouponDiscountAmount, freeSetDiscount, isCouponEmailAllowed } from '../supabase/functions/_shared/blackweek';
+import { campaignItem, calculateCouponDiscountAmount, freeSetDiscount, isCouponEmailAllowed, couponEmailList, couponEmailUsageAllowed } from '../supabase/functions/_shared/blackweek';
 
 describe('free_set coupon', () => {
   test('discounts the full price of 1 set in the cart', () => {
@@ -35,6 +35,22 @@ describe('free_set coupon', () => {
 });
 
 describe('coupon allowed_email restriction', () => {
+  test('allows each listed email, but not an unlisted address', () => {
+    const list = 'primeira@exemplo.com, SEGUNDA@exemplo.com\nterceira@exemplo.com;quarta@exemplo.com';
+    for (const email of couponEmailList(list)) expect(isCouponEmailAllowed(list, email)).toBe(true);
+    expect(isCouponEmailAllowed(list, 'outra@exemplo.com')).toBe(false);
+  });
+  test('deduplicates and normalizes authorized emails', () => {
+    expect(couponEmailList(' A@exemplo.com, a@exemplo.com\n B@exemplo.com ')).toEqual(['a@exemplo.com', 'b@exemplo.com']);
+  });
+  test('one use per email blocks the second use but not a different email with zero uses', () => {
+    expect(couponEmailUsageAllowed(1, 0)).toBe(true);
+    expect(couponEmailUsageAllowed(1, 1)).toBe(false);
+    expect(couponEmailUsageAllowed(1, 2)).toBe(false);
+  });
+  test('an unset per-email limit remains unlimited', () => {
+    expect(couponEmailUsageAllowed(null, 40)).toBe(true);
+  });
   test('allows any email when coupon has no email restriction', () => {
     expect(isCouponEmailAllowed(null, 'qualquer@usevitz.com')).toBe(true);
     expect(isCouponEmailAllowed('', '')).toBe(true);

@@ -12,3 +12,4 @@
 - Link-only campaign windows use server-signed tokens scoped to their shared expiry; renew stale browser tokens and never authorize payment discounts through visual preview parameters.
 - Heading/body utilities must reference global typography tokens, and original licensed fonts must be loaded from asset pointers rather than silently substituted, so campaign styles preserve brand typography.
 - Keep Meta browser measurement in the shared pixel module gated by advertising consent, with stable event IDs and paid-order verification before Purchase, so customer identifiers stay out and conversions are not duplicated.
+- Normalize coupon email lists in the shared campaign module; reserve coupon uses through service-only row-locked transactions before payment and retain uncertain provider requests, so total and per-email limits cannot be bypassed by simultaneous purchases.

@@ -13,3 +13,5 @@
 - [x] Run rule tests and browser verification; record provider receipt and live paid checkout as unverified.
 - [x] Reactivate Black Friday only through the group link until December 2 at 23h59 Brasília.
 - [x] Verify link authorization, discount calculation and automatic expiry; deploy functions and request storefront publication.
+- [x] Add multiple authorized coupon emails and an independent per-email limit.
+- [x] Enforce limits atomically before payment, including prior orders; 92 tests pass and authenticated admin save/readback plus email eligibility verified without a real purchase.

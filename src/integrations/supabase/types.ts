@@ -198,6 +198,46 @@ export type Database = {
         }
         Relationships: []
       }
+      coupon_redemptions: {
+        Row: {
+          coupon_id: string
+          created_at: string
+          email: string
+          id: string
+          order_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          coupon_id: string
+          created_at?: string
+          email: string
+          id?: string
+          order_id?: string | null
+        }
+        Update: {
+          coupon_id?: string
+          created_at?: string
+          email?: string
+          id?: string
+          order_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupon_redemptions_coupon_id_fkey"
+            columns: ["coupon_id"]
+            isOneToOne: false
+            referencedRelation: "coupons"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       coupons: {
         Row: {
           allowed_email: string | null
@@ -209,6 +249,7 @@ export type Database = {
           id: string
           is_active: boolean
           max_uses: number | null
+          max_uses_per_email: number | null
           min_order_value: number | null
           starts_at: string | null
           updated_at: string
@@ -225,6 +266,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           max_uses?: number | null
+          max_uses_per_email?: number | null
           min_order_value?: number | null
           starts_at?: string | null
           updated_at?: string
@@ -240,6 +282,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           max_uses?: number | null
+          max_uses_per_email?: number | null
           min_order_value?: number | null
           starts_at?: string | null
           updated_at?: string
@@ -1018,6 +1061,14 @@ export type Database = {
       is_current_user_admin: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      release_coupon_use: {
+        Args: { p_redemption_id: string }
+        Returns: undefined
+      }
+      reserve_coupon_use: {
+        Args: { p_code: string; p_email: string }
+        Returns: string
       }
       submit_whatsapp_consent: {
         Args: {

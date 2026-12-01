@@ -152,7 +152,7 @@ const CartPage = () => {
       if (!((campaignActive || campaignPreview) && blackWeekDiscount > 0)) toast({
         title: "Cupom aplicado!",
         description: coupon.allowed_email
-          ? "Este cupom é exclusivo para um e-mail específico e será validado no checkout."
+          ? "Este cupom tem e-mails autorizados e será validado no checkout."
           : coupon.discount_type === 'free_set'
           ? "1 conjunto grátis aplicado ao carrinho."
           : `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,

@@ -409,6 +409,10 @@ const CheckoutPage = () => {
       if (coupon.min_order_value && totalPrice < coupon.min_order_value) return;
       if (coupon.discount_type === 'free_set' && freeSetDiscount(items.map(i => campaignItem(i.product.price, i.quantity, i.product.category, i.product.name))) <= 0) return;
       if (coupon.allowed_email && customer.email.trim() && !isCouponEmailAllowed(coupon.allowed_email, customer.email)) return;
+      if (customer.email.trim()) {
+        const { data, error: checkError } = await supabase.functions.invoke('coupon-email-check', { body: { code: coupon.code, email: customer.email } });
+        if (checkError || !data?.allowed) return;
+      }
 
       // Apply coupon
       setAppliedCoupon({
@@ -504,7 +508,7 @@ const CheckoutPage = () => {
         if (!customer.email.trim()) {
           toast({
             title: "Informe seu e-mail primeiro",
-            description: "Este cupom é exclusivo para um e-mail específico. Preencha seu e-mail acima para validá-lo.",
+            description: "Este cupom tem e-mails autorizados. Preencha seu e-mail acima para validá-lo.",
             variant: "destructive",
           });
           return;
@@ -519,6 +523,13 @@ const CheckoutPage = () => {
         }
       }
 
+      const { data: emailCheck, error: emailCheckError } = await supabase.functions.invoke('coupon-email-check', {
+        body: { code: coupon.code, email: customer.email },
+      });
+      if (emailCheckError || !emailCheck?.allowed) {
+        toast({ title: emailCheck?.error || 'Informe um e-mail válido para validar o cupom.', variant: 'destructive' });
+        return;
+      }
       setAppliedCoupon({
         code: coupon.code,
         discount_type: coupon.discount_type as CouponDiscountType,

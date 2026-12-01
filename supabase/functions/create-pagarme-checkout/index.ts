@@ -1,13 +1,10 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree, calculateCouponDiscountAmount, isCouponEmailAllowed, type CouponDiscountType } from '../_shared/blackweek.ts';
 import { verifyEarlyToken } from '../_shared/blackweek-token.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
 
 interface CartItem {
   id: string;
@@ -57,7 +54,7 @@ interface CheckoutRequest {
     price: number;
     delivery_time: number;
   };
-  paymentMethod: "credit_card" | "pix" | "boleto";
+  paymentMethod: "credit_card" | "pix" | "boleto" | "free";
   cardData?: CardData;
   giftCardCode?: string;
   giftCardDiscount?: number;
@@ -72,6 +69,8 @@ serve(async (req: Request) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  let couponReservation: string | null = null;
+  let paymentRequestStarted = false;
   try {
     const apiKey = Deno.env.get("PAGARME_API_KEY");
     if (!apiKey) {
@@ -278,6 +277,14 @@ serve(async (req: Request) => {
     let paymentId: string | null = null;
     let resolvedPaymentMethod = paymentMethod;
 
+    if (couponCode && couponDiscount > 0) {
+      const { data, error } = await supabase.rpc('reserve_coupon_use', {
+        p_code: couponCode, p_email: customer?.email,
+      });
+      if (error) throw new Error(error.message);
+      couponReservation = data;
+    }
+
     if (totalInCents === 0) {
       paymentStatus = "approved";
       orderStatus = "confirmed";
@@ -410,6 +417,7 @@ serve(async (req: Request) => {
 
       console.log("Creating Pagar.me order...");
 
+      paymentRequestStarted = true;
       const pagarmeResponse = await fetch("https://api.pagar.me/core/v5/orders", {
         method: "POST",
         headers: {
@@ -423,6 +431,7 @@ serve(async (req: Request) => {
       console.log("Pagar.me response status:", pagarmeResponse.status);
 
       if (!pagarmeResponse.ok) {
+        paymentRequestStarted = false;
         console.error("Pagar.me error response:", responseText);
         throw new Error(`Pagar.me API error: ${pagarmeResponse.status} - ${responseText}`);
       }
@@ -434,6 +443,10 @@ serve(async (req: Request) => {
       const charge = pagarmeOrder.charges?.[0];
       if (!charge) {
         throw new Error("No charge created");
+      }
+      if (['failed', 'canceled'].includes(charge.status)) {
+        paymentRequestStarted = false;
+        throw new Error('Pagamento não aprovado. Confira os dados e tente novamente.');
       }
 
       paymentId = pagarmeOrder.id;
@@ -498,8 +511,15 @@ serve(async (req: Request) => {
 
     if (orderError) {
       console.error("Error creating order record:", orderError);
+      throw new Error('Não foi possível registrar o pedido. Entre em contato com a loja antes de tentar novamente.');
     } else {
       console.log("Order record created:", orderRecord.id);
+      if (couponReservation) {
+        const { error } = await supabase.from('coupon_redemptions')
+          .update({ order_id: orderRecord.id }).eq('id', couponReservation);
+        if (error) throw new Error('Não foi possível vincular o uso do cupom ao pedido.');
+        couponReservation = null;
+      }
 
       // Create order items (with server-validated prices)
       const orderItemsData = validatedItems.map((item) => ({
@@ -593,22 +613,6 @@ serve(async (req: Request) => {
       }
     }
 
-    // Increment coupon usage if applied
-    if (couponCode && couponDiscount > 0) {
-      const { data: coupon } = await supabase
-        .from("coupons")
-        .select("id, used_count")
-        .eq("code", couponCode.toUpperCase().trim())
-        .single();
-
-      if (coupon) {
-        await supabase
-          .from("coupons")
-          .update({ used_count: coupon.used_count + 1 })
-          .eq("id", coupon.id);
-      }
-    }
-
     // Send order confirmation email
     if (orderRecord) {
       try {
@@ -659,6 +663,12 @@ serve(async (req: Request) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error: any) {
+    // Keep uncertain provider requests reserved: releasing could allow a second discounted charge.
+    if (couponReservation && !paymentRequestStarted) {
+      const client = createClient(Deno.env.get('SUPABASE_URL') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '');
+      const { error: releaseError } = await client.rpc('release_coupon_use', { p_redemption_id: couponReservation });
+      if (releaseError) console.error('Could not release coupon reservation', releaseError.code);
+    }
     console.error("Error creating Pagar.me checkout:", error);
     return new Response(
       JSON.stringify({ error: error.message }),
