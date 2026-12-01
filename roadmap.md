@@ -11,3 +11,5 @@
 - [x] Wire Purchase only to verified approved orders, with stable deduplication.
 - [x] Add regional advertising consent controls and update the privacy policy.
 - [x] Run rule tests and browser verification; record provider receipt and live paid checkout as unverified.
+- [x] Reactivate Black Friday only through the group link until December 2 at 23h59 Brasília.
+- [x] Verify link authorization, discount calculation and automatic expiry; deploy functions and request storefront publication.

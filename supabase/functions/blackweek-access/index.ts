@@ -1,5 +1,5 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { BLACK_WEEK } from '../_shared/blackweek.ts';
+import { accessExpiry } from '../_shared/blackweek.ts';
 import { issueEarlyToken } from '../_shared/blackweek-token.ts';
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -8,9 +8,10 @@ Deno.serve(async req => {
   try {
     const body = await req.json();
     const now = Date.now();
-    if (body?.access !== 'grupo' || now < BLACK_WEEK.earlyStart || now >= BLACK_WEEK.publicStart) return reply({ token: null });
+    const expiresAt = accessExpiry(now);
+    if (body?.access !== 'grupo' || expiresAt === null) return reply({ token: null });
     const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     if (!secret) return reply({ error: 'Acesso indisponível' }, 503);
-    return reply({ token: await issueEarlyToken(secret), expiresAt: BLACK_WEEK.publicStart });
+    return reply({ token: await issueEarlyToken(secret, now), expiresAt });
   } catch { return reply({ error: 'Solicitação inválida' }, 400); }
 });

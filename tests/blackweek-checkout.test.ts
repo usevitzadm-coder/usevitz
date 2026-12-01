@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree } from '../supabase/functions/_shared/blackweek';
-import { verifyEarlyToken } from '../supabase/functions/_shared/blackweek-token';
+import { issueEarlyToken, verifyEarlyToken } from '../supabase/functions/_shared/blackweek-token';
 
 // Exercise the real handler with isolated store and payment doubles: no live charge,
 // stock changes, customer messages or test rows in the production database.
-async function checkout(couponCode?: string, mixed = false) {
+async function checkout(couponCode?: string, mixed = false, access?: { now: number; token?: string; total: number }) {
  let handler: ((req: Request) => Promise<Response>) | undefined;
  let providerBody: any;
  let savedOrder: any;
@@ -40,7 +40,7 @@ async function checkout(couponCode?: string, mixed = false) {
  };
  const source = readFileSync(new URL('../supabase/functions/create-pagarme-checkout/index.ts', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '');
  const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source);
- const fakeDate = class extends Date { static now() { return Date.parse('2026-11-27T12:00:00-03:00'); } };
+ const fakeDate = class extends Date { static now() { return access?.now ?? Date.parse('2026-11-27T12:00:00-03:00'); } };
  new Function('serve','createClient','Deno','fetch','Date','campaignPhase','campaignItem','setPairDiscount','paymentTotal','interestFree','verifyEarlyToken', js)(
   (h: typeof handler) => { handler=h; }, () => client,
   { env: { get: () => 'isolated-test-secret' } },
@@ -55,12 +55,26 @@ async function checkout(couponCode?: string, mixed = false) {
   customer: { name: 'Test', email: 'test@example.invalid', cpf: '00000000000', phone: '11999999999' },
   shipping: { street: 'Test', number: '1', neighborhood: 'Test', city: 'Test', state: 'SP', zipCode: '00000000' },
   shippingOption: { price: 0 }, paymentMethod: 'pix', couponCode,
-  expectedTotal: mixed ? (couponCode ? 551.65 : 377) : couponCode ? 350.2 : 225,
+  blackWeekAccessToken: access?.token,
+  expectedTotal: access?.total ?? (mixed ? (couponCode ? 551.65 : 377) : couponCode ? 350.2 : 225),
  }) }));
  expect(response.status).toBe(200);
  expect((await response.json()).internalOrderId).toBe('test-order');
  return { providerBody, savedOrder, writes };
 }
+test('reactivated checkout grants the discount only with signed link access', async () => {
+ const now = Date.parse('2026-12-01T14:07:00-03:00');
+ const token = await issueEarlyToken('isolated-test-secret', now);
+ const authorized = await checkout(undefined, false, { now, token, total: 225 });
+ expect(authorized.savedOrder.discount).toBe(187);
+ expect(authorized.providerBody.payments[0].amount).toBe(22500);
+ const ordinary = await checkout(undefined, false, { now, total: 412 });
+ expect(ordinary.savedOrder.discount).toBe(0);
+ expect(ordinary.providerBody.payments[0].amount).toBe(41200);
+ const expired = await checkout(undefined, false, { now: Date.parse('2026-12-03T00:00:00-03:00'), token, total: 412 });
+ expect(expired.savedOrder.discount).toBe(0);
+ expect(expired.providerBody.payments[0].amount).toBe(41200);
+});
 test('real checkout handler sends 22500 cents and saves 225 for Essential + Daily', async () => {
  const { providerBody, savedOrder, writes } = await checkout();
  expect(providerBody.payments[0].amount).toBe(22500);

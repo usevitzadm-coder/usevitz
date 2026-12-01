@@ -3,8 +3,17 @@ export const BLACK_WEEK = {
   publicStart: Date.parse('2026-11-24T00:00:00-03:00'),
   lastDay: Date.parse('2026-11-30T00:00:00-03:00'),
   end: Date.parse('2026-12-01T00:00:00-03:00'),
+  revivalStart: Date.parse('2026-12-01T14:07:00-03:00'),
+  revivalLastDay: Date.parse('2026-12-02T00:00:00-03:00'),
+  revivalEnd: Date.parse('2026-12-03T00:00:00-03:00'),
 };
+export function accessExpiry(now: number): number | null {
+  if (now >= BLACK_WEEK.earlyStart && now < BLACK_WEEK.publicStart) return BLACK_WEEK.publicStart;
+  if (now >= BLACK_WEEK.revivalStart && now < BLACK_WEEK.revivalEnd) return BLACK_WEEK.revivalEnd;
+  return null;
+}
 export function campaignPhase(now: number, earlyAccess = false) {
+  if (now >= BLACK_WEEK.revivalStart && now < BLACK_WEEK.revivalEnd) return earlyAccess ? 'early' : 'off';
   if (now >= BLACK_WEEK.publicStart && now < BLACK_WEEK.end) return 'public';
   if (now >= BLACK_WEEK.earlyStart && now < BLACK_WEEK.publicStart) return earlyAccess ? 'early' : 'teaser';
   return 'off';
