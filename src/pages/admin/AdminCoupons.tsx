@@ -36,7 +36,7 @@ import { ptBR } from 'date-fns/locale';
 interface Coupon {
   id: string;
   code: string;
-  discount_type: 'percentage' | 'fixed';
+  discount_type: 'percentage' | 'fixed' | 'free_set';
   discount_value: number;
   min_order_value: number | null;
   max_uses: number | null;
@@ -49,7 +49,7 @@ interface Coupon {
 
 interface CouponFormData {
   code: string;
-  discount_type: 'percentage' | 'fixed';
+  discount_type: 'percentage' | 'fixed' | 'free_set';
   discount_value: string;
   min_order_value: string;
   max_uses: string;
@@ -93,7 +93,7 @@ export default function AdminCoupons() {
       const payload = {
         code: data.code.toUpperCase().trim(),
         discount_type: data.discount_type,
-        discount_value: parseFloat(data.discount_value),
+        discount_value: data.discount_type === 'free_set' ? 1 : parseFloat(data.discount_value),
         min_order_value: data.min_order_value ? parseFloat(data.min_order_value) : 0,
         max_uses: data.max_uses ? parseInt(data.max_uses) : null,
         is_active: data.is_active,
@@ -181,7 +181,7 @@ export default function AdminCoupons() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.code || !formData.discount_value) {
+    if (!formData.code || (formData.discount_type !== 'free_set' && !formData.discount_value)) {
       toast.error('Preencha os campos obrigatórios');
       return;
     }
@@ -189,6 +189,9 @@ export default function AdminCoupons() {
   };
 
   const formatDiscount = (coupon: Coupon) => {
+    if (coupon.discount_type === 'free_set') {
+      return '1 conjunto grátis';
+    }
     if (coupon.discount_type === 'percentage') {
       return `${coupon.discount_value}%`;
     }
@@ -248,8 +251,12 @@ export default function AdminCoupons() {
                   <Label>Tipo de Desconto</Label>
                   <Select
                     value={formData.discount_type}
-                    onValueChange={(value: 'percentage' | 'fixed') =>
-                      setFormData({ ...formData, discount_type: value })
+                    onValueChange={(value: 'percentage' | 'fixed' | 'free_set') =>
+                      setFormData({
+                        ...formData,
+                        discount_type: value,
+                        discount_value: value === 'free_set' ? '1' : formData.discount_value,
+                      })
                     }
                   >
                     <SelectTrigger>
@@ -258,9 +265,11 @@ export default function AdminCoupons() {
                     <SelectContent>
                       <SelectItem value="percentage">Percentual (%)</SelectItem>
                       <SelectItem value="fixed">Valor Fixo (R$)</SelectItem>
+                      <SelectItem value="free_set">1 Conjunto Grátis</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
+                {formData.discount_type !== 'free_set' && (
                 <div className="space-y-2">
                   <Label htmlFor="discount_value">Valor *</Label>
                   <Input
@@ -273,6 +282,7 @@ export default function AdminCoupons() {
                     placeholder={formData.discount_type === 'percentage' ? '10' : '25.00'}
                   />
                 </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">

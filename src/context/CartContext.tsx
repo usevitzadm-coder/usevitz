@@ -2,9 +2,9 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { Product, ProductVariant, CartItem } from "@/types/product";
 
 import { useBlackWeek } from './BlackWeekContext';
-import { campaignItem, setPairDiscount, needsCouponConfirmation } from '../../supabase/functions/_shared/blackweek';
+import { campaignItem, setPairDiscount, needsCouponConfirmation, calculateCouponDiscountAmount, type CouponDiscountType } from '../../supabase/functions/_shared/blackweek';
 import { trackMetaAddToCart } from "@/lib/meta-pixel";
-export interface AppliedCoupon { code: string; discount_type: 'percentage' | 'fixed'; discount_value: number }
+export interface AppliedCoupon { code: string; discount_type: CouponDiscountType; discount_value: number }
 
 const CART_STORAGE_KEY = "vitz-cart";
 
@@ -27,6 +27,7 @@ interface CartContextType {
   confirmCoupon: () => void;
   cancelCoupon: () => void;
   blackWeekDiscount: number;
+  couponDiscount: number;
   items: CartItem[];
   addToCart: (product: Product, variant: ProductVariant, quantity?: number, colorImage?: string) => void;
   removeFromCart: (productId: string, variantId: string) => void;
@@ -64,6 +65,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const confirmCoupon = () => { saveCoupon(pendingCoupon); setPendingCoupon(null); };
   const cancelCoupon = () => { saveCoupon(null); setPendingCoupon(null); };
   const blackWeekDiscount = setPairDiscount(campaignItems, active || preview, Boolean(appliedCoupon));
+  const subtotal = items.reduce((total, item) => total + item.product.price * item.quantity, 0);
+  const couponDiscount = calculateCouponDiscountAmount(appliedCoupon, subtotal, campaignItems);
 
   // Persist cart to localStorage whenever items change
   useEffect(() => {
@@ -143,7 +146,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <CartContext.Provider
       value={{
-        appliedCoupon, setAppliedCoupon, pendingCoupon, confirmCoupon, cancelCoupon, blackWeekDiscount,
+        appliedCoupon, setAppliedCoupon, pendingCoupon, confirmCoupon, cancelCoupon, blackWeekDiscount, couponDiscount,
         items,
         addToCart,
         removeFromCart,

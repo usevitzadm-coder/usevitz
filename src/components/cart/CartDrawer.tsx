@@ -16,8 +16,7 @@ const CartDrawer = () => {
     getCartTotal,
   } = useCart();
 
-  const { blackWeekDiscount, appliedCoupon } = useCart();
-  const couponDiscount = appliedCoupon ? (appliedCoupon.discount_type === "percentage" ? getCartTotal() * appliedCoupon.discount_value / 100 : Math.min(appliedCoupon.discount_value, getCartTotal())) : 0;
+  const { blackWeekDiscount, appliedCoupon, couponDiscount } = useCart();
   const formatPrice = (price: number) => {
     return new Intl.NumberFormat("pt-BR", {
       style: "currency",

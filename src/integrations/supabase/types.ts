@@ -21,6 +21,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           bundle_variant_id: string
           component_variant_id: string
@@ -61,6 +62,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           admin_response?: string | null
           created_at?: string
@@ -102,6 +104,7 @@ export type Database = {
           slug: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -134,6 +137,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_order?: number | null
@@ -167,6 +171,7 @@ export type Database = {
           payment_method: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           cash_withdrawn?: number
@@ -208,6 +213,7 @@ export type Database = {
           updated_at: string
           used_count: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -248,6 +254,7 @@ export type Database = {
           order_id: string | null
           type: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -294,6 +301,7 @@ export type Database = {
           send_to_recipient: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -340,6 +348,7 @@ export type Database = {
           name: string
           phone: string
         }
+        ComputedFields: never
         Insert: {
           accepted_terms_at?: string
           created_at?: string
@@ -367,6 +376,7 @@ export type Database = {
           id: string
           product_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -401,6 +411,7 @@ export type Database = {
           updated_at: string
           whatsapp_opt_in: boolean
         }
+        ComputedFields: never
         Insert: {
           consent_text?: string | null
           email?: string | null
@@ -432,6 +443,7 @@ export type Database = {
           id: string
           source: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -459,6 +471,7 @@ export type Database = {
           variant_id: string | null
           variant_info: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -522,6 +535,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           coupon_code?: string | null
           created_at?: string
@@ -587,6 +601,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           bundle_product_id: string
           component_product_id: string
@@ -626,6 +641,7 @@ export type Database = {
           product_id: string
           url: string
         }
+        ComputedFields: never
         Insert: {
           color_id?: string | null
           created_at?: string
@@ -667,6 +683,7 @@ export type Database = {
           product_id: string
           tag_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           product_id: string
@@ -708,6 +725,7 @@ export type Database = {
           stock: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color: string
           color_hex?: string | null
@@ -765,6 +783,7 @@ export type Database = {
           slug: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           badge?: string | null
           benefits?: string[] | null
@@ -824,6 +843,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -852,6 +872,7 @@ export type Database = {
           type: string
           variant_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -889,6 +910,7 @@ export type Database = {
           updated_at: string
           value: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -915,6 +937,7 @@ export type Database = {
           name: string
           slug: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -938,6 +961,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -988,7 +1012,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_current_user_admin: { Args: never; Returns: boolean }
+      is_current_user_admin: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       submit_whatsapp_consent: {
         Args: {
           _consent_text: string

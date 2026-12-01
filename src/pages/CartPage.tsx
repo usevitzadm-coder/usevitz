@@ -13,6 +13,7 @@ import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { trackMetaInitiateCheckout } from "@/lib/meta-pixel";
+import { campaignItem, freeSetDiscount, type CouponDiscountType } from "../../supabase/functions/_shared/blackweek";
 
 interface ShippingOption {
   id: number;
@@ -25,19 +26,13 @@ interface ShippingOption {
   };
 }
 
-interface AppliedCoupon {
-  code: string;
-  discount_type: 'percentage' | 'fixed';
-  discount_value: number;
-}
-
 const SOUTHEAST_STATES = ["SP", "RJ", "MG", "ES"];
 const FREE_SHIPPING_MIN = 239.90;
 
 const CartPage = () => {
   const { items, removeFromCart, updateQuantity, getCartTotal } = useCart();
   const [couponCode, setCouponCode] = useState("");
-  const { appliedCoupon, setAppliedCoupon, blackWeekDiscount, pendingCoupon } = useCart();
+  const { appliedCoupon, setAppliedCoupon, blackWeekDiscount, pendingCoupon, couponDiscount } = useCart();
   const { active: campaignActive, preview: campaignPreview, token: blackWeekAccessToken } = useBlackWeek();
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const { toast } = useToast();
@@ -134,16 +129,30 @@ const CartPage = () => {
         return;
       }
 
+      if (coupon.discount_type === 'free_set') {
+        const setDiscount = freeSetDiscount(items.map(i => campaignItem(i.product.price, i.quantity, i.product.category, i.product.name)));
+        if (setDiscount <= 0) {
+          toast({
+            title: "Adicione um conjunto ao carrinho",
+            description: "Este cupom libera 1 conjunto grátis. Adicione um conjunto para usá-lo.",
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
       // Apply coupon
       setAppliedCoupon({
         code: coupon.code,
-        discount_type: coupon.discount_type as 'percentage' | 'fixed',
+        discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
       });
       setCouponCode("");
       if (!((campaignActive || campaignPreview) && blackWeekDiscount > 0)) toast({
         title: "Cupom aplicado!",
-        description: `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,
+        description: coupon.discount_type === 'free_set'
+          ? "1 conjunto grátis aplicado ao carrinho."
+          : `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,
       });
     } catch (error) {
       console.error('Error applying coupon:', error);
@@ -165,12 +174,7 @@ const CartPage = () => {
   };
 
   const calculateDiscount = () => {
-    if (!appliedCoupon) return 0;
-    const subtotal = getCartTotal();
-    if (appliedCoupon.discount_type === 'percentage') {
-      return (subtotal * appliedCoupon.discount_value) / 100;
-    }
-    return Math.min(appliedCoupon.discount_value, subtotal);
+    return couponDiscount;
   };
 
   const handleCepChange = (value: string) => {
@@ -537,7 +541,9 @@ const CartPage = () => {
                           <div>
                             <p className="font-mono font-medium text-sm">{appliedCoupon.code}</p>
                             <p className="text-xs text-muted-foreground">
-                              {appliedCoupon.discount_type === 'percentage' 
+                              {appliedCoupon.discount_type === 'free_set'
+                                ? '1 conjunto grátis'
+                                : appliedCoupon.discount_type === 'percentage' 
                                 ? `${appliedCoupon.discount_value}% de desconto`
                                 : `${formatPrice(appliedCoupon.discount_value)} de desconto`
                               }

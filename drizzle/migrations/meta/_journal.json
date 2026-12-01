@@ -36,6 +36,13 @@
       "when": 1794670806393,
       "tag": "0004_drop_open_order_insert_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796150738282,
+      "tag": "0005_allow_free_set_coupon_type",
+      "breakpoints": true
     }
   ]
 }

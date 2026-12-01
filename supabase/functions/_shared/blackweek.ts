@@ -29,8 +29,28 @@ export function isClothing(category?: string | null, name?: string) {
     || ['conjuntos', 'looks-prontos', 'tops', 'shorts', 'leggings', 'roupas', 'feminino'].includes(slug);
 }
 export interface CampaignItem { price: number; quantity: number; eligible: boolean; group?: 'set' | 'individual' }
+export type CouponDiscountType = 'percentage' | 'fixed' | 'free_set';
 export function campaignItem(price: number, quantity: number, category?: string | null, name?: string): CampaignItem {
   return { price, quantity, eligible: isClothing(category, name), group: isSet(category, name) || /^conjunto\b/i.test(name?.trim() || '') ? 'set' : 'individual' };
+}
+export function freeSetDiscount(items: CampaignItem[]) {
+  const setPrices: number[] = [];
+  for (const item of items) {
+    if (item.group !== 'set' || !Number.isFinite(item.price) || item.price <= 0 || !Number.isInteger(item.quantity) || item.quantity < 1) continue;
+    setPrices.push(Math.round(item.price * 100));
+  }
+  if (setPrices.length === 0) return 0;
+  return Math.min(...setPrices) / 100;
+}
+export function calculateCouponDiscountAmount(
+  coupon: { discount_type: CouponDiscountType; discount_value: number } | null | undefined,
+  subtotal: number,
+  items: CampaignItem[],
+) {
+  if (!coupon) return 0;
+  if (coupon.discount_type === 'free_set') return freeSetDiscount(items);
+  if (coupon.discount_type === 'percentage') return (subtotal * coupon.discount_value) / 100;
+  return Math.min(coupon.discount_value, subtotal);
 }
 export function setPairDiscount(items: CampaignItem[], active: boolean, hasCoupon = false) {
   if (!active || hasCoupon) return 0;

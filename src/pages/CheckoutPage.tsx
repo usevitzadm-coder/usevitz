@@ -23,6 +23,7 @@ import boletoLogo from "@/assets/payment/boleto.png";
 import visaLogo from "@/assets/payment/visa.svg";
 import mastercardLogo from "@/assets/payment/mastercard.png";
 import eloLogo from "@/assets/payment/elo.png";
+import { campaignItem, freeSetDiscount, type CouponDiscountType } from "../../supabase/functions/_shared/blackweek";
 
 interface ShippingOption {
   id: number;
@@ -33,12 +34,6 @@ interface ShippingOption {
     name: string;
     picture: string;
   };
-}
-
-interface AppliedCoupon {
-  code: string;
-  discount_type: 'percentage' | 'fixed';
-  discount_value: number;
 }
 
 interface PaymentResult {
@@ -63,6 +58,7 @@ const CheckoutPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { items, getCartTotal, clearCart } = useCart();
+  const { couponDiscount: cartCouponDiscount } = useCart();
   const { user, isLoading: authLoading } = useAuth();
 
   // Redirect to login if not authenticated
@@ -411,11 +407,12 @@ const CheckoutPage = () => {
 
       // Check minimum order value
       if (coupon.min_order_value && totalPrice < coupon.min_order_value) return;
+      if (coupon.discount_type === 'free_set' && freeSetDiscount(items.map(i => campaignItem(i.product.price, i.quantity, i.product.category, i.product.name))) <= 0) return;
 
       // Apply coupon
       setAppliedCoupon({
         code: coupon.code,
-        discount_type: coupon.discount_type as 'percentage' | 'fixed',
+        discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
       });
     } catch (error) {
@@ -489,15 +486,29 @@ const CheckoutPage = () => {
         return;
       }
 
+      if (coupon.discount_type === 'free_set') {
+        const setDiscount = freeSetDiscount(items.map(i => campaignItem(i.product.price, i.quantity, i.product.category, i.product.name)));
+        if (setDiscount <= 0) {
+          toast({
+            title: "Adicione um conjunto ao carrinho",
+            description: "Este cupom libera 1 conjunto grátis. Adicione um conjunto para usá-lo.",
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
       setAppliedCoupon({
         code: coupon.code,
-        discount_type: coupon.discount_type as 'percentage' | 'fixed',
+        discount_type: coupon.discount_type as CouponDiscountType,
         discount_value: coupon.discount_value,
       });
       setCouponCode("");
       if (!((campaignActive || campaignPreview) && blackWeekDiscount > 0)) toast({
         title: "Cupom aplicado!",
-        description: `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,
+        description: coupon.discount_type === 'free_set'
+          ? "1 conjunto grátis aplicado ao pedido."
+          : `Desconto de ${coupon.discount_type === 'percentage' ? `${coupon.discount_value}%` : formatPrice(coupon.discount_value)} aplicado.`,
       });
     } catch (error) {
       toast({
@@ -514,11 +525,7 @@ const CheckoutPage = () => {
   };
 
   const calculateCouponDiscount = () => {
-    if (!appliedCoupon) return 0;
-    if (appliedCoupon.discount_type === 'percentage') {
-      return (totalPrice * appliedCoupon.discount_value) / 100;
-    }
-    return Math.min(appliedCoupon.discount_value, totalPrice);
+    return cartCouponDiscount;
   };
 
   const validateForm = () => {
@@ -538,7 +545,7 @@ const CheckoutPage = () => {
       toast({ title: "Selecione uma opção de frete", variant: "destructive" });
       return false;
     }
-    if (paymentMethod === "credit_card") {
+    if (finalTotal > 0 && paymentMethod === "credit_card") {
       if (!cardData.number || cardData.number.replace(/\D/g, "").length < 13) {
         toast({ title: "Número do cartão inválido", variant: "destructive" });
         return false;
@@ -608,7 +615,7 @@ const CheckoutPage = () => {
           price: selectedShipping.price,
           delivery_time: selectedShipping.delivery_time,
         } : undefined,
-        paymentMethod,
+        paymentMethod: finalTotal === 0 ? "free" : paymentMethod,
         giftCardCode: giftCardApplied ? giftCardCode : undefined,
         giftCardDiscount: giftCardApplied ? giftCardDiscount : 0,
         couponCode: appliedCoupon?.code,
@@ -617,7 +624,7 @@ const CheckoutPage = () => {
         expectedTotal: finalTotal,
       };
 
-      if (paymentMethod === "credit_card") {
+      if (finalTotal > 0 && paymentMethod === "credit_card") {
         const installmentCount = parseInt(cardData.installments);
         const installmentOptions = getInstallmentOptions();
         const selectedInstallment = installmentOptions.find(opt => opt.value === cardData.installments);
@@ -642,7 +649,11 @@ const CheckoutPage = () => {
 
       setPaymentResult(data);
 
-      if (paymentMethod === "credit_card" && data.approved) {
+      if (data.paymentMethod === "free" && data.approved) {
+        clearCart();
+        toast({ title: "Pedido confirmado!" });
+        navigate(`/checkout/sucesso?order=${data.internalOrderId}`);
+      } else if (paymentMethod === "credit_card" && data.approved) {
         clearCart();
         toast({ title: "Pagamento aprovado!" });
         navigate(`/checkout/sucesso?order=${data.internalOrderId}`);
@@ -1092,7 +1103,9 @@ const CheckoutPage = () => {
                           <div>
                             <p className="font-mono font-medium text-sm">{appliedCoupon.code}</p>
                             <p className="text-xs text-muted-foreground">
-                              {appliedCoupon.discount_type === 'percentage' 
+                              {appliedCoupon.discount_type === 'free_set'
+                                ? '1 conjunto grátis'
+                                : appliedCoupon.discount_type === 'percentage' 
                                 ? `${appliedCoupon.discount_value}% de desconto`
                                 : `${formatPrice(appliedCoupon.discount_value)} de desconto`
                               }
@@ -1168,6 +1181,12 @@ const CheckoutPage = () => {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {finalTotal === 0 ? (
+                      <div className="p-4 rounded-lg bg-primary/10 border border-primary/20 text-sm text-foreground">
+                        Seu pedido está 100% coberto pelo desconto. Nenhum pagamento é necessário — basta confirmar o pedido.
+                      </div>
+                    ) : (
+                    <>
                     <RadioGroup
                       value={paymentMethod}
                       onValueChange={(value) => setPaymentMethod(value as "credit_card" | "pix" | "boleto")}
@@ -1295,6 +1314,8 @@ const CheckoutPage = () => {
                         <p>Após finalizar, você receberá o boleto para pagamento.</p>
                         <p>O boleto vence em 3 dias úteis.</p>
                       </div>
+                    )}
+                    </>
                     )}
                   </CardContent>
                 </Card>

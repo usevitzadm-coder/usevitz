@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree } from '../_shared/blackweek.ts';
+import { campaignPhase, campaignItem, setPairDiscount, paymentTotal, interestFree, calculateCouponDiscountAmount, type CouponDiscountType } from '../_shared/blackweek.ts';
 import { verifyEarlyToken } from '../_shared/blackweek-token.ts';
 
 const corsHeaders = {
@@ -182,6 +182,13 @@ serve(async (req: Request) => {
       console.log("Stock validation passed for all items");
     }
 
+    const campaignItems = validatedItems.map(item => {
+      const product = dbProducts.find(product => product.id === item.id);
+      const category = product?.categories;
+      const slug = Array.isArray(category) ? category[0]?.slug : category?.slug;
+      return campaignItem(item.price, item.quantity, slug, product?.name);
+    });
+
     // ===== SERVER-SIDE COUPON VALIDATION =====
     let couponDiscount = 0;
     if (couponCode) {
@@ -200,22 +207,17 @@ serve(async (req: Request) => {
         const validMin = !coupon.min_order_value || subtotal >= coupon.min_order_value;
 
         if (validStart && validEnd && validUses && validMin) {
-          if (coupon.discount_type === "percentage") {
-            couponDiscount = (subtotal * coupon.discount_value) / 100;
-          } else {
-            couponDiscount = Math.min(coupon.discount_value, subtotal);
-          }
+          couponDiscount = calculateCouponDiscountAmount(
+            { discount_type: coupon.discount_type as CouponDiscountType, discount_value: coupon.discount_value },
+            subtotal,
+            campaignItems,
+          );
         }
       }
     }
 
     if (couponCode && couponDiscount <= 0) throw new Error('Cupom inválido ou indisponível. Remova o cupom e confira o total.');
-    const blackWeekDiscount = setPairDiscount(validatedItems.map(item => {
-      const product = dbProducts.find(product => product.id === item.id);
-      const category = product?.categories;
-      const slug = Array.isArray(category) ? category[0]?.slug : category?.slug;
-      return campaignItem(item.price, item.quantity, slug, product?.name);
-    }), campaignActive, couponDiscount > 0);
+    const blackWeekDiscount = setPairDiscount(campaignItems, campaignActive, couponDiscount > 0);
     const merchandiseDiscount = couponDiscount + blackWeekDiscount;
 
     // ===== SERVER-SIDE GIFT CARD VALIDATION =====
@@ -263,167 +265,202 @@ serve(async (req: Request) => {
     }
 
     const totalInCents = Math.round(total * 100);
+    const shippingInCents = Math.round(shippingCost * 100);
 
     console.log("Server-validated totals:", { subtotal, shippingCost, couponDiscount, giftCardDiscount, baseTotal, total, totalInCents, hasInterest });
 
-    // Prepare items for Pagar.me (using validated server prices)
-    // NOTE: Do NOT add shipping here - it goes in the shipping.amount field
-    let orderItems = validatedItems.map((item) => ({
-      code: item.id,
-      description: `${item.name}${item.size ? ` - ${item.size}` : ""}${item.color ? ` - ${item.color}` : ""}`,
-      amount: Math.round(item.price * 100),
-      quantity: item.quantity,
-    }));
+    let responseData: any;
+    let paymentStatus = "pending";
+    let orderStatus = "pending";
+    let paymentId: string | null = null;
+    let resolvedPaymentMethod = paymentMethod;
 
-    // Provider item sum must match payment amount after discounts/interest.
-    // Original product-level values remain in our order_items for stock and history.
-    if (totalDiscounts > 0 || hasInterest) orderItems = [{
-      code: 'vitz-order',
-      description: validatedItems.map(item => `${item.quantity}x ${item.name}`).join(' · ').slice(0, 250),
-      amount: totalInCents - Math.round(shippingCost * 100),
-      quantity: 1,
-    }];
+    if (totalInCents === 0) {
+      paymentStatus = "approved";
+      orderStatus = "confirmed";
+      resolvedPaymentMethod = "free";
+      responseData = {
+        orderId: null,
+        status: "paid",
+        paymentMethod: "free",
+        approved: true,
+      };
+    } else {
+      // Prepare items for Pagar.me (using validated server prices)
+      // NOTE: Do NOT add shipping here - it goes in the shipping.amount field
+      let orderItems = validatedItems.map((item) => ({
+        code: item.id,
+        description: `${item.name}${item.size ? ` - ${item.size}` : ""}${item.color ? ` - ${item.color}` : ""}`,
+        amount: Math.round(item.price * 100),
+        quantity: item.quantity,
+      }));
+      let pagarmeShippingInCents = shippingInCents;
 
-    // Parse phone
-    const phoneDigits = customer.phone.replace(/\D/g, "");
-    const areaCode = phoneDigits.substring(0, 2);
-    const phoneNumber = phoneDigits.substring(2);
+      // Provider item sum must match payment amount after discounts/interest.
+      // Original product-level values remain in our order_items for stock and history.
+      if (totalDiscounts > 0 || hasInterest) {
+        const merchandiseInCents = totalInCents - shippingInCents;
+        if (merchandiseInCents > 0) {
+          orderItems = [{
+            code: 'vitz-order',
+            description: validatedItems.map(item => `${item.quantity}x ${item.name}`).join(' · ').slice(0, 250),
+            amount: merchandiseInCents,
+            quantity: 1,
+          }];
+        } else {
+          orderItems = [{
+            code: 'vitz-shipping',
+            description: shippingOption?.name || 'Frete',
+            amount: totalInCents,
+            quantity: 1,
+          }];
+          pagarmeShippingInCents = 0;
+        }
+      }
 
-    // Build customer object for Pagar.me
-    const pagarmeCustomer = {
-      name: customer.name,
-      email: customer.email,
-      document: customer.cpf.replace(/\D/g, ""),
-      document_type: "CPF",
-      type: "individual",
-      phones: {
-        mobile_phone: {
-          country_code: "55",
-          area_code: areaCode,
-          number: phoneNumber,
-        },
-      },
-    };
+      // Parse phone
+      const phoneDigits = customer.phone.replace(/\D/g, "");
+      const areaCode = phoneDigits.substring(0, 2);
+      const phoneNumber = phoneDigits.substring(2);
 
-    // Build shipping address
-    const shippingAddress = {
-      line_1: `${shipping.number}, ${shipping.street}`,
-      line_2: shipping.complement || "",
-      zip_code: shipping.zipCode.replace(/\D/g, ""),
-      city: shipping.city,
-      state: shipping.state,
-      country: "BR",
-    };
-
-    // Build payment object based on method
-    let payment: any;
-    const externalReference = `order_${Date.now()}`;
-
-    if (paymentMethod === "credit_card" && cardData) {
-      payment = {
-        payment_method: "credit_card",
-        amount: totalInCents,
-        credit_card: {
-          installments: cardData.installments || 1,
-          statement_descriptor: "VITZ",
-          card: {
-            number: cardData.number.replace(/\D/g, ""),
-            holder_name: cardData.holder_name.toUpperCase(),
-            exp_month: cardData.exp_month,
-            exp_year: cardData.exp_year,
-            cvv: cardData.cvv,
-            billing_address: shippingAddress,
+      // Build customer object for Pagar.me
+      const pagarmeCustomer = {
+        name: customer.name,
+        email: customer.email,
+        document: customer.cpf.replace(/\D/g, ""),
+        document_type: "CPF",
+        type: "individual",
+        phones: {
+          mobile_phone: {
+            country_code: "55",
+            area_code: areaCode,
+            number: phoneNumber,
           },
         },
       };
-    } else if (paymentMethod === "pix") {
-      payment = {
-        payment_method: "pix",
-        amount: totalInCents,
-        pix: {
-          expires_in: 3600,
-        },
+
+      // Build shipping address
+      const shippingAddress = {
+        line_1: `${shipping.number}, ${shipping.street}`,
+        line_2: shipping.complement || "",
+        zip_code: shipping.zipCode.replace(/\D/g, ""),
+        city: shipping.city,
+        state: shipping.state,
+        country: "BR",
       };
-    } else if (paymentMethod === "boleto") {
-      payment = {
-        payment_method: "boleto",
-        amount: totalInCents,
-        boleto: {
-          instructions: "Pagar até o vencimento",
-          due_at: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+
+      // Build payment object based on method
+      let payment: any;
+      const externalReference = `order_${Date.now()}`;
+
+      if (paymentMethod === "credit_card" && cardData) {
+        payment = {
+          payment_method: "credit_card",
+          amount: totalInCents,
+          credit_card: {
+            installments: cardData.installments || 1,
+            statement_descriptor: "VITZ",
+            card: {
+              number: cardData.number.replace(/\D/g, ""),
+              holder_name: cardData.holder_name.toUpperCase(),
+              exp_month: cardData.exp_month,
+              exp_year: cardData.exp_year,
+              cvv: cardData.cvv,
+              billing_address: shippingAddress,
+            },
+          },
+        };
+      } else if (paymentMethod === "pix") {
+        payment = {
+          payment_method: "pix",
+          amount: totalInCents,
+          pix: {
+            expires_in: 3600,
+          },
+        };
+      } else if (paymentMethod === "boleto") {
+        payment = {
+          payment_method: "boleto",
+          amount: totalInCents,
+          boleto: {
+            instructions: "Pagar até o vencimento",
+            due_at: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+          },
+        };
+      } else {
+        throw new Error("Invalid payment method");
+      }
+
+      // Create order in Pagar.me
+      const orderBody = {
+        items: orderItems,
+        customer: pagarmeCustomer,
+        shipping: {
+          amount: pagarmeShippingInCents,
+          description: shippingOption?.name || "Frete",
+          address: shippingAddress,
         },
+        payments: [payment],
+        code: externalReference,
+        closed: true,
       };
-    } else {
-      throw new Error("Invalid payment method");
-    }
 
-    // Create order in Pagar.me
-    const orderBody = {
-      items: orderItems,
-      customer: pagarmeCustomer,
-      shipping: {
-        amount: Math.round(shippingCost * 100),
-        description: shippingOption?.name || "Frete",
-        address: shippingAddress,
-      },
-      payments: [payment],
-      code: externalReference,
-      closed: true,
-    };
+      console.log("Creating Pagar.me order...");
 
-    console.log("Creating Pagar.me order...");
+      const pagarmeResponse = await fetch("https://api.pagar.me/core/v5/orders", {
+        method: "POST",
+        headers: {
+          "Authorization": `Basic ${btoa(apiKey + ":")}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(orderBody),
+      });
 
-    const pagarmeResponse = await fetch("https://api.pagar.me/core/v5/orders", {
-      method: "POST",
-      headers: {
-        "Authorization": `Basic ${btoa(apiKey + ":")}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(orderBody),
-    });
+      const responseText = await pagarmeResponse.text();
+      console.log("Pagar.me response status:", pagarmeResponse.status);
 
-    const responseText = await pagarmeResponse.text();
-    console.log("Pagar.me response status:", pagarmeResponse.status);
+      if (!pagarmeResponse.ok) {
+        console.error("Pagar.me error response:", responseText);
+        throw new Error(`Pagar.me API error: ${pagarmeResponse.status} - ${responseText}`);
+      }
 
-    if (!pagarmeResponse.ok) {
-      console.error("Pagar.me error response:", responseText);
-      throw new Error(`Pagar.me API error: ${pagarmeResponse.status} - ${responseText}`);
-    }
+      const pagarmeOrder = JSON.parse(responseText);
+      console.log("Pagar.me order created:", pagarmeOrder.id);
 
-    const pagarmeOrder = JSON.parse(responseText);
-    console.log("Pagar.me order created:", pagarmeOrder.id);
+      // Get charge details
+      const charge = pagarmeOrder.charges?.[0];
+      if (!charge) {
+        throw new Error("No charge created");
+      }
 
-    // Get charge details
-    const charge = pagarmeOrder.charges?.[0];
-    if (!charge) {
-      throw new Error("No charge created");
-    }
+      paymentId = pagarmeOrder.id;
+      paymentStatus = charge.status === "paid" ? "approved" : "pending";
+      orderStatus = paymentStatus === "approved" ? "confirmed" : "pending";
 
-    // Prepare response based on payment method
-    let responseData: any = {
-      orderId: pagarmeOrder.id,
-      chargeId: charge.id,
-      status: charge.status,
-      paymentMethod,
-    };
+      // Prepare response based on payment method
+      responseData = {
+        orderId: pagarmeOrder.id,
+        chargeId: charge.id,
+        status: charge.status,
+        paymentMethod,
+      };
 
-    if (paymentMethod === "pix" && charge.last_transaction?.qr_code) {
-      responseData.pixQrCode = charge.last_transaction.qr_code;
-      responseData.pixQrCodeUrl = charge.last_transaction.qr_code_url;
-      responseData.pixExpiresAt = charge.last_transaction.expires_at;
-    } else if (paymentMethod === "boleto" && charge.last_transaction?.url) {
-      responseData.boletoUrl = charge.last_transaction.url;
-      responseData.boletoBarcode = charge.last_transaction.line;
-      responseData.boletoDueDate = charge.last_transaction.due_at;
-      responseData.boletoPdf = charge.last_transaction.pdf;
-    } else if (paymentMethod === "credit_card") {
-      responseData.approved = charge.status === "paid";
+      if (paymentMethod === "pix" && charge.last_transaction?.qr_code) {
+        responseData.pixQrCode = charge.last_transaction.qr_code;
+        responseData.pixQrCodeUrl = charge.last_transaction.qr_code_url;
+        responseData.pixExpiresAt = charge.last_transaction.expires_at;
+      } else if (paymentMethod === "boleto" && charge.last_transaction?.url) {
+        responseData.boletoUrl = charge.last_transaction.url;
+        responseData.boletoBarcode = charge.last_transaction.line;
+        responseData.boletoDueDate = charge.last_transaction.due_at;
+        responseData.boletoPdf = charge.last_transaction.pdf;
+      } else if (paymentMethod === "credit_card") {
+        responseData.approved = charge.status === "paid";
+      }
     }
 
     // Create order in database (with server-validated values)
     const orderNumber = `VITZ-${Date.now().toString(36).toUpperCase()}`;
-    const paymentStatus = charge.status === "paid" ? "approved" : "pending";
-    const orderStatus = paymentStatus === "approved" ? "confirmed" : "pending";
 
     const orderData: any = {
       order_number: orderNumber,
@@ -445,8 +482,8 @@ serve(async (req: Request) => {
       total: total,
       status: orderStatus,
       payment_status: paymentStatus,
-      payment_method: paymentMethod,
-      payment_id: pagarmeOrder.id,
+      payment_method: resolvedPaymentMethod,
+      payment_id: paymentId,
       coupon_code: couponCode || null,
     };
 
